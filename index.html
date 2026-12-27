@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOVA Chat</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f0b1e;--card:#1b1531;--line:#30294d;--text:#f6f3ff;--mute:#a49dbf;--grad:linear-gradient(135deg,#7b5cff,#e0529c 60%,#ffb35c)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Sora,system-ui,sans-serif}
+section{max-width:520px;margin:auto;height:100vh;height:100dvh;display:flex;flex-direction:column}
+.hidden{display:none!important}
+header,.bar{display:flex;gap:12px;align-items:center;padding:14px 16px}
+header h2{margin:0;flex:1;font-size:21px}
+.scroll{flex:1;overflow:auto}
+form.pad{margin:auto;width:100%;padding:24px;display:grid;gap:12px;overflow:auto}
+h1{margin:0;font-size:46px;letter-spacing:-2px;background:var(--grad);-webkit-background-clip:text;color:transparent}
+input,button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+input{width:100%;min-width:0}
+button{cursor:pointer}
+input:focus-visible,button:focus-visible{outline:2px solid #ffb35c}
+.main{background:var(--grad);border:0;font-weight:600}
+.note{margin:0;text-align:center;color:#ffb35c;min-height:1.5em}
+.av{width:52px;height:52px;flex:0 0 52px;border-radius:50%;padding:2px;background:var(--grad)}
+.av img{width:100%;height:100%;border-radius:50%;border:2px solid var(--bg);object-fit:cover;background:var(--card);display:block}
+.row{display:flex;gap:12px;align-items:center;padding:10px 16px}
+.info{flex:1;min-width:0;cursor:pointer}
+.info b,.info small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info small{color:var(--mute)}
+.row button{padding:8px 12px;font-size:13px}
+nav{display:flex;border-top:1px solid var(--line)}
+nav button{flex:1;background:none;border:0;border-radius:0;color:var(--mute);padding:16px}
+nav .on{color:var(--text);box-shadow:inset 0 3px #e0529c}
+#msgs{display:flex;flex-direction:column;gap:8px;padding:16px}
+.msg{max-width:78%;align-self:flex-start;padding:10px 15px;background:var(--card);border-radius:20px 20px 20px 5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:linear-gradient(135deg,#6d4aff,#b63f9e);border-radius:20px 20px 5px 20px}
+#preview{margin:auto;width:110px;height:110px;flex-basis:110px}
+</style>
+</head>
+<body>
+<section id="auth">
+  <form class="pad" id="form">
+    <h1>NOVA</h1><p>Real friends. Real conversations.</p>
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="pass" type="password" placeholder="Password (min. 6 characters)" minlength="6" required>
+    <button class="main">Log in</button>
+    <button type="button" id="signup">Create new account</button>
+    <button type="button" id="google">Continue with Google</button>
+    <p class="note" id="authNote"></p>
+  </form>
+</section>
+<section id="setup" class="hidden">
+  <form class="pad" id="profile">
+    <h2>Your profile</h2>
+    <div class="av" id="preview"><img alt="Profile photo"></div>
+    <label>Profile photo<input id="file" type="file" accept="image/*"></label>
+    <input id="name" placeholder="Full name" maxlength="40" required>
+    <input id="username" placeholder="Username (a-z, 0-9, _ .)" pattern="[a-z0-9_.]{3,20}" autocapitalize="none" required>
+    <button class="main">Save profile</button>
+    <button type="button" class="out">Log out</button>
+    <p class="note" id="setupNote"></p>
+  </form>
+</section>
+<section id="home" class="hidden">
+  <header><h2 id="title">Chats</h2><button id="edit">Profile</button></header>
+  <div class="bar hidden" id="searchBar"><input id="search" placeholder="Search username" autocapitalize="none"></div>
+  <div class="scroll" id="list"></div>
+  <p class="note" id="homeNote"></p>
+  <nav><button data-tab="Chats">Chats</button><button data-tab="Search">Search</button><button data-tab="Requests">Requests</button></nav>
+</section>
+<section id="chat" class="hidden">
+  <header><button id="back" aria-label="Back">←</button><h2 id="who"></h2></header>
+  <div class="scroll" id="msgs"></div>
+  <form class="bar" id="send"><input id="text" placeholder="Message..." maxlength="1000" autocomplete="off" required><button class="main">Send</button></form>
+</section>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyAFpoBPh6e_wBDK-Ea8209N6YCPM7W1ono",authDomain:"nova-chat-885ae.firebaseapp.com",projectId:"nova-chat-885ae",appId:"1:834571969529:web:42863857f977f4d4f71328"});
+const auth=firebase.auth(),db=firebase.firestore(),now=()=>firebase.firestore.FieldValue.serverTimestamp();
+const $=id=>document.getElementById(id);
+let uid,me,photo="",chats=[],tab="Chats",chatId,stopList,stopChat,people={};
+const show=id=>["auth","setup","home","chat"].forEach(s=>$(s).classList.toggle("hidden",s!==id));
+const run=(note,fn)=>async e=>{e.preventDefault();$(note).textContent="";try{await fn()}catch(err){$(note).textContent=err.code||err.message}};
+const safe=p=>p&&p.startsWith("data:image/")?p:"";
+const person=async id=>people[id]||(people[id]=(await db.doc("users/"+id).get()).data());
+const pair=other=>[uid,other].sort().join("_");
+
+$("form").onsubmit=run("authNote",()=>auth.signInWithEmailAndPassword($("email").value.trim(),$("pass").value));
+$("signup").onclick=run("authNote",async()=>{if($("form").reportValidity())await auth.createUserWithEmailAndPassword($("email").value.trim(),$("pass").value)});
+$("google").onclick=run("authNote",()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()));
+document.querySelector(".out").onclick=()=>auth.signOut();
+
+auth.onAuthStateChanged(async u=>{
+  if(stopList)stopList();if(stopChat)stopChat();
+  stopList=stopChat=me=null;chats=[];people={};photo="";$("profile").reset();
+  if(!u)return show("auth");
+  uid=u.uid;
+  try{me=(await db.doc("users/"+uid).get()).data()}catch(e){$("authNote").textContent=e.code;return}
+  if(me)start();else{$("name").value=u.displayName||"";editProfile()}
+});
+function editProfile(){
+  if(me){$("name").value=me.name;$("username").value=me.username;photo=me.photo}
+  $("username").readOnly=!!me;
+  $("preview").firstChild.src=safe(photo);
+  show("setup");
+}
+$("edit").onclick=editProfile;
+$("file").onchange=run("setupNote",async()=>{
+  const img=await createImageBitmap($("file").files[0]),s=Math.min(img.width,img.height),c=document.createElement("canvas");
+  c.width=c.height=160;
+  c.getContext("2d").drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,160,160);
+  photo=c.toDataURL("image/jpeg",.8);$("preview").firstChild.src=photo;
+});
+$("profile").onsubmit=run("setupNote",async()=>{
+  const data={name:$("name").value.trim(),username:$("username").value,photo},batch=db.batch();
+  if(!me)batch.set(db.doc("usernames/"+data.username),{uid});
+  batch.set(db.doc("users/"+uid),data);
+  try{await batch.commit()}catch(e){throw new Error(e.code==="permission-denied"?"Username already taken (or database rules not published).":e.message)}
+  me=data;delete people[uid];
+  if(stopList){show("home");render()}else start();
+});
+function start(){
+  show("home");render();
+  stopList=db.collection("chats").where("members","array-contains",uid).onSnapshot(s=>{
+    chats=s.docs.map(d=>({id:d.id,...d.data()}));
+    if(tab!=="Search")render();
+  },e=>$("homeNote").textContent=e.code);
+}
+
+function row(p,sub,open,actions=[]){
+  const el=document.createElement("div");el.className="row";
+  el.innerHTML='<div class="av"><img alt=""></div><div class="info"><b></b><small></small></div>';
+  el.querySelector("img").src=safe(p.photo);
+  el.querySelector("b").textContent=p.username;
+  el.querySelector("small").textContent=sub;
+  if(open)el.querySelector(".info").onclick=open;
+  actions.forEach(([label,fn,main])=>{
+    const b=document.createElement("button");b.textContent=label;if(main)b.className="main";
+    b.disabled=!fn;b.onclick=run("homeNote",fn);el.append(b);
+  });
+  return el;
+}
+let turn=0;
+async function render(){
+  const mine=++turn,rows=[],other=c=>c.members.find(m=>m!==uid);
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
+  $("title").textContent=tab;$("homeNote").textContent="";
+  $("searchBar").classList.toggle("hidden",tab!=="Search");
+  if(tab==="Search"){
+    const q=$("search").value.trim().toLowerCase();
+    if(q){
+      const s=await db.collection("users").orderBy("username").startAt(q).endAt(q+"\uf8ff").limit(10).get();
+      s.docs.filter(d=>d.id!==uid).forEach(d=>{
+        const p=d.data(),c=chats.find(x=>x.id===pair(d.id));
+        const action=!c?["Add friend",async()=>{
+          await db.doc("chats/"+pair(d.id)).set({members:[uid,d.id].sort(),from:uid,status:"pending",updated:now()});
+          setTimeout(render,300);
+        },true]:c.status==="accepted"?["Message",async()=>openChat(c.id,p),true]:[c.from===uid?"Requested":"See Requests",null];
+        rows.push(row(p,p.name,null,[action]));
+      });
+    }
+  }else{
+    const wanted=chats.filter(c=>tab==="Chats"?c.status==="accepted":c.status==="pending"&&c.from!==uid);
+    wanted.sort((a,b)=>(b.updated?.seconds||9e9)-(a.updated?.seconds||9e9));
+    for(const c of wanted){
+      const p=await person(other(c));if(!p)continue;
+      const doc=db.doc("chats/"+c.id);
+      rows.push(tab==="Chats"?row(p,c.last||"Say hi 👋",()=>openChat(c.id,p)):row(p,p.name,null,[
+        ["Accept",()=>doc.update({status:"accepted",updated:now()}),true],["Delete",()=>doc.delete()]]));
+    }
+  }
+  if(mine!==turn)return;
+  $("list").replaceChildren(...rows);
+  if(!rows.length)$("homeNote").textContent={Chats:"No chats yet. Search for a friend.",Search:"Type a username to find friends.",Requests:"No new requests."}[tab];
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+$("search").oninput=()=>render();
+
+function openChat(id,p){
+  if(stopChat)stopChat();
+  chatId=id;$("who").textContent=p.username;$("msgs").textContent="";show("chat");
+  stopChat=db.collection("chats/"+id+"/messages").orderBy("at").limitToLast(100).onSnapshot(s=>{
+    $("msgs").replaceChildren(...s.docs.map(d=>{
+      const m=d.data(),el=document.createElement("div");
+      el.className="msg"+(m.from===uid?" me":"");el.textContent=m.text;return el;
+    }));
+    $("msgs").scrollTop=$("msgs").scrollHeight;
+  },e=>$("msgs").textContent=e.code);
+}
+$("back").onclick=()=>{stopChat();stopChat=null;show("home");render()};
+$("send").onsubmit=e=>{
+  e.preventDefault();
+  const text=$("text").value.trim();if(!text)return;
+  $("text").value="";
+  const doc=db.doc("chats/"+chatId),batch=db.batch();
+  batch.set(doc.collection("messages").doc(),{from:uid,text,at:now()});
+  batch.update(doc,{last:text,updated:now()});
+  batch.commit().catch(err=>{$("text").value=text;alert(err.code)});
+};
+</script>
+</body>
+</html>
