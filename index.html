@@ -326,7 +326,8 @@
 
       try {
         // Redirect is generally more reliable than a popup on mobile browsers.
-        await auth.signInWithRedirect(googleProvider);
+        await auth.signInWithPopup(googleProvider);
+setBusy(false);
       } catch (error) {
         showNotice(friendlyError(error), true);
         setBusy(false);
