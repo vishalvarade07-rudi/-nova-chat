@@ -151,7 +151,7 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
   </form>
 </section>
 <section id="home" class="hidden">
-  <header><span style="width:44px"></span><h2 id="title">Chats</h2><button id="compose" aria-label="New chat">+</button></header>
+  <header><button id="petStar" type="button" aria-label="Pet star">★</button><h2 id="title">Chats</h2><button id="compose" aria-label="New chat">+</button></header>
   <div class="sub" id="subHead"><span>Messages</span><button id="toRequests">Requests</button></div>
   <div class="bar hidden" id="searchBar"><input id="search" placeholder="Search username" autocapitalize="none"></div>
   <div class="scroll" id="list"></div>
@@ -656,6 +656,101 @@ $("send").onsubmit=e=>{
   const sent=chatId;
   batch.commit().then(()=>push(sent)).catch(err=>{$("text").value=text;alert(err.code)});
 };
+</script>
+<style>
+#petStar{width:44px;height:44px;padding:0;background:none;border:0;color:#fff;font-size:28px;text-shadow:0 0 8px #fff,0 0 18px #fff}
+#petBox,#petHatch{position:fixed;inset:0;z-index:60}
+#petCard{position:absolute;left:16px;right:16px;top:70px;max-width:488px;margin:auto;background:#000;border:1px solid #333;border-radius:20px;padding:20px;box-shadow:0 12px 40px #000;display:flex;justify-content:space-between;align-items:center;color:#fff}
+#petHide{appearance:none;width:52px;height:30px;flex:0 0 52px;padding:0;border:0;border-radius:15px;background:#333;position:relative;cursor:pointer}
+#petHide::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+#petHide:checked{background:#6f5cf0}
+#petHide:checked::after{left:25px}
+#petHatch{background:#000e;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff}
+#petBig{background:none;border:0;color:#fff;font-size:120px;text-shadow:0 0 20px #fff,0 0 60px #fff}
+#petPet{position:fixed;z-index:8;width:88px;height:88px;touch-action:none;user-select:none;-webkit-user-select:none;transition:left 2s,top 2s}
+#petPet.held{transition:none;transform:scale(1.2)}
+#petPet svg{display:block;width:100%;height:100%;animation:petHop .9s ease-in-out infinite}
+@keyframes petHop{50%{transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){#petPet svg{animation:none}}
+</style>
+<div id="petPet" class="hidden" role="img" aria-label="Pet"></div>
+<div id="petBox" class="hidden"><label id="petCard">Hide pet <input type="checkbox" id="petHide"></label></div>
+<div id="petHatch" class="hidden"><button type="button" id="petBig" aria-label="Star">★</button><p id="petHint"></p></div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),pet=$("petPet"),box=$("petBox"),hatch=$("petHatch"),hide=$("petHide"),home=$("home");
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const E=(x,y,a,b,f)=>`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}"/>`;
+const P=(d,f)=>`<path d="${d}" fill="${f}"/>`;
+const L=(d,c,w)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+const both=s=>s+`<g transform="matrix(-1 0 0 1 100 0)">${s}</g>`;
+const eyes=both(E(39,42,7,9,'#1b1b28')+E(41,39,3,3,'#fff')+E(30,54,5,3,'#ff8fab'));
+const mouth=L('M45 57q5 5 10 0','#1b1b28',2);
+const beak=P('M43 51h14l-7 10z','#ff9f1c');
+const nose=E(50,52,4,3,'#d9577a')+mouth;
+const body=(c,back='',front=mouth)=>back+E(50,74,24,20,c)+both(E(37,91,10,6,c))+E(50,44,30,28,c)+eyes+front;
+const wing=c=>both(P('M28 66Q0 45 6 80q10-6 24 4z',c));
+const PETS=[
+body('#f4f0f6',both(E(36,14,8,22,'#f4f0f6')+E(36,14,4,16,'#ffb3c6')),nose),
+body('#d79a5b','',both(E(19,40,9,20,'#8a5530'))+E(50,54,12,9,'#f6dfc4')+nose),
+body('#ffb35c',both(P('M22 34L24 6l22 14z','#ffb35c'))+L('M70 82q24 0 18-24','#ffb35c',8),nose+both(L('M30 50L10 47M30 55l-19 4','#fff',1.5))),
+body('#f2b56b',both(E(26,20,9,9,'#f2b56b')),both(E(32,57,13,10,'#fff3e0'))+eyes+nose),
+body('#eceae4',both(L('M38 20q-6-18-18-10','#b08d57',7)+E(16,40,13,6,'#eceae4')),nose+P('M45 68h10l-5 12z','#ccc')),
+body('#ffe14d',wing('#f5c518')+L('M50 18q-2-12 8-12','#ffe14d',5),beak),
+body('#a9aec1',both(E(23,23,15,15,'#a9aec1')+E(23,23,9,9,'#ffb3c6'))+L('M70 84q28 6 22-26','#ffb3c6',4),nose),
+body('#8fa3bf',wing('#66799a'),E(50,66,15,5,'#7ed6b5')+beak),
+body('#2a7de1',[[10,45],[18,20],[35,7],[50,3],[65,7],[82,20],[90,45]].map(([x,y])=>E(x,y,10,10,'#1fa971')+E(x,y,4,4,'#ffd166')).join(''),beak),
+body('#5ccfae',wing('#8b6cf0')+both(P('M28 26L22 2l20 16z','#ffd166')),E(50,76,13,14,'#d9f7e8')+mouth),
+both(L('M34 58L14 44 6 62M32 66L10 62 8 84M34 74L18 80v16M40 78l-8 20','#6b5a8e',6))+E(50,54,30,28,'#8a75b5')+eyes+mouth,
+[14,29,43,57,71,86].map(x=>L(`M50 62Q${x} 70 ${x} 90q0 6 6 2`,'#ff8ab3',9)).join('')+E(50,42,32,30,'#ff8ab3')+eyes+mouth,
+`<path d="M50 8L63 34 94 40 72 62 78 92 50 78 22 92 28 62 6 40 37 34Z" fill="#ff9152" stroke="#ff9152" stroke-width="10" stroke-linejoin="round"/>`+eyes+mouth,
+body('#fff',both(E(25,22,12,12,'#222')),both(E(37,43,11,13,'#222'))+eyes+nose)
+];
+let uid="",taps=0,held=false,rest=0;
+const visible=()=>!home.classList.contains("hidden");
+const hatched=()=>get("petHatched_"+uid)==="1";
+const place=(x,y)=>{
+  const r=home.getBoundingClientRect();
+  pet.style.left=Math.max(r.left,Math.min(r.right-88,x))+"px";
+  pet.style.top=Math.max(64,Math.min(innerHeight-96,y))+"px";
+};
+const wander=()=>{const r=home.getBoundingClientRect();place(r.left+Math.random()*(r.width-88),innerHeight*(.4+Math.random()*.35))};
+function update(){
+  const user=firebase.auth().currentUser;
+  if(!visible()||!user){pet.classList.add("hidden");box.classList.add("hidden");hatch.classList.add("hidden");return}
+  if(uid!==user.uid){
+    uid=user.uid;
+    let h=0;for(const c of uid)h=(h*31+c.charCodeAt(0))>>>0;
+    pet.innerHTML=`<svg viewBox="-10 -14 120 122">${PETS[h%PETS.length]}</svg>`;
+  }
+  hide.checked=get("petHide_"+uid)==="1";
+  const on=hatched()&&!hide.checked,was=!pet.classList.contains("hidden");
+  pet.classList.toggle("hidden",!on);
+  if(on&&!was)wander();
+}
+const open=el=>{el.classList.remove("hidden");history.pushState({pet:1},"")};
+const close=()=>{box.classList.add("hidden");hatch.classList.add("hidden")};
+const goBack=()=>{close();if(history.state&&history.state.pet)history.back()};
+addEventListener("popstate",close);
+new MutationObserver(update).observe(home,{attributes:true,attributeFilter:["class"]});
+$("petStar").onclick=()=>{
+  update();
+  if(hatched())open(box);
+  else{taps=0;$("petHint").textContent="3 baar tap karo";open(hatch)}
+};
+box.onclick=e=>{if(e.target===box)goBack()};
+hatch.onclick=e=>{if(e.target===hatch)goBack()};
+$("petBig").onclick=()=>{
+  if(++taps<3){$("petHint").textContent=(3-taps)+" tap aur";return}
+  set("petHatched_"+uid,"1");goBack();update();
+};
+hide.onchange=()=>{set("petHide_"+uid,hide.checked?"1":"0");update()};
+pet.onpointerdown=e=>{held=true;pet.classList.add("held");pet.setPointerCapture(e.pointerId);place(e.clientX-44,e.clientY-44)};
+pet.onpointermove=e=>{if(held)place(e.clientX-44,e.clientY-44)};
+pet.onpointerup=pet.onpointercancel=()=>{held=false;rest=Date.now()+6000;pet.classList.remove("held")};
+setInterval(()=>{if(!held&&Date.now()>rest&&!pet.classList.contains("hidden"))wander()},3000);
+update();
+})();
 </script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
 </body>
