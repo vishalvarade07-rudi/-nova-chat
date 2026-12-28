@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NOVA Chat</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d1016">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0d1016;--card:#181b22;--line:#262a33;--text:#fff;--mute:#9ca0ab;--grad:#6f5cf0}
@@ -83,6 +86,15 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
 #emojis button{font-size:26px;background:none;border:0;padding:6px}
 #replyBar{display:flex;gap:10px;align-items:center;padding:6px 18px;color:var(--mute);font-size:13px}
 #replyBar span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.strip{display:flex;gap:14px;overflow-x:auto;padding:6px 18px 12px}
+.strip button{flex:0 0 68px;background:none;border:0;padding:0;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strip .av{display:block;margin:auto auto 4px}
+.strip .has{padding:3px;background:linear-gradient(135deg,#6f5cf0,#ff8a5c)}
+#canvas{display:block;margin:auto;max-width:100%;max-height:52vh;border-radius:16px;touch-action:none;background:var(--card)}
+.tools{display:flex;gap:8px;padding:10px 16px}
+.tools select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.tools input[type=color]{width:56px;flex:0 0 56px;height:46px;padding:4px}
+#storyImg{flex:1;min-height:0;width:100%;object-fit:contain}
 </style>
 </head>
 <body>
@@ -127,6 +139,18 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
     <div class="acts"><button id="viewMsg" class="main">Message</button></div>
   </div>
 </section>
+<section id="editor" class="hidden">
+  <header><button id="editorBack" aria-label="Back">←</button><h2>New story</h2><button id="post" class="main">Share</button></header>
+  <div class="scroll"><canvas id="canvas" width="540" height="960"></canvas>
+    <div class="tools"><input id="caption" placeholder="Add text or emoji" maxlength="80"><input id="color" type="color" value="#ffffff" aria-label="Text color"></div>
+    <div class="tools"><select id="filter" aria-label="Filter"><option value="none">Original</option><option value="grayscale(1)">B&amp;W</option><option value="sepia(.6)">Warm</option><option value="brightness(1.2) saturate(1.3)">Bright</option><option value="contrast(1.3)">Bold</option></select></div>
+    <p class="note" id="editorNote">Drag on the photo to move the text.</p></div>
+  <input id="storyFile" type="file" accept="image/*" class="hidden">
+</section>
+<section id="story" class="hidden">
+  <header><button id="storyBack" aria-label="Close">←</button><h2 id="storyName"></h2><button id="storyNew">New</button><button id="storyDel">Delete</button></header>
+  <img id="storyImg" alt="Story">
+</section>
 <section id="chat" class="hidden">
   <header><button id="back" aria-label="Back">←</button><h2 id="who"></h2><button id="more" aria-label="Chat options">⋮</button><div id="menu" class="hidden"><button id="unfriend">Unfriend</button><button id="block">Block</button></div></header>
   <div class="scroll" id="msgs"></div>
@@ -143,7 +167,7 @@ firebase.initializeApp({apiKey:"AIzaSyAFpoBPh6e_wBDK-Ea8209N6YCPM7W1ono",authDom
 const auth=firebase.auth(),db=firebase.firestore(),now=()=>firebase.firestore.FieldValue.serverTimestamp();
 const $=id=>document.getElementById(id);
 let uid,me,photo="",chats=[],tab="Chats",chatId,stopList,stopChat,people={};
-const show=id=>["auth","setup","home","chat","view"].forEach(s=>$(s).classList.toggle("hidden",s!==id));
+const show=id=>["auth","setup","home","chat","view","editor","story"].forEach(s=>$(s).classList.toggle("hidden",s!==id));
 const run=(note,fn)=>async e=>{e.preventDefault();$(note).textContent="";try{await fn()}catch(err){$(note).textContent=err.code||err.message}};
 const safe=p=>p&&p.startsWith("data:image/")?p:"";
 const person=async id=>people[id]||(people[id]=await db.doc("users/"+id).get().then(d=>d.exists?{id,...d.data()}:undefined));
@@ -156,7 +180,7 @@ document.querySelector(".out").onclick=()=>auth.signOut();
 
 auth.onAuthStateChanged(async u=>{
   if(stopList)stopList();if(stopChat)stopChat();
-  stopList=stopChat=me=null;chats=[];people={};photo="";$("profile").reset();
+  stopList=stopChat=me=null;chats=[];people={};stories={};photo="";$("profile").reset();
   if(!u)return show("auth");
   uid=u.uid;
   try{me=(await db.doc("users/"+uid).get()).data()}catch(e){$("authNote").textContent=e.code;return}
@@ -293,8 +317,9 @@ async function render(){
       }else rows.push(row(p,p.name,null,[["Accept",()=>doc.update({status:"accepted",updated:now()}),true],["Delete",()=>doc.delete()]]));
     }
   }
+  const strip=tab==="Chats"?await storyStrip():null;
   if(mine!==turn)return;
-  $("list").replaceChildren(...rows);
+  $("list").replaceChildren(...(strip?[strip,...rows]:rows));
   if(!rows.length)$("homeNote").textContent={Chats:"No chats yet. Search for a friend.",Search:"Type a username to find friends.",Requests:"No new requests."}[tab];
 }
 document.querySelectorAll("nav button[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
@@ -323,6 +348,72 @@ function openChat(id,p){
   markRead();
 }
 $("back").onclick=closeChat;
+let stories={},art,textY=700;
+async function getStory(id){
+  const c=stories[id];
+  if(c&&Date.now()-c.read<60000)return c.data;
+  let data;
+  try{data=(await db.doc("stories/"+id).get()).data()}catch(e){}
+  if(data&&data.at&&Date.now()-data.at.toMillis()>864e5)data=undefined;
+  stories[id]={read:Date.now(),data};return data;
+}
+async function storyStrip(){
+  const strip=document.createElement("div");strip.className="strip";
+  const ids=[uid,...chats.filter(c=>c.status==="accepted").map(c=>c.members.find(m=>m!==uid))];
+  const all=await Promise.all(ids.map(async id=>({id,p:id===uid?me:await person(id),st:await getStory(id)})));
+  all.filter(a=>a.p&&(a.id===uid||a.st)).forEach(a=>{
+    const b=document.createElement("button");
+    b.innerHTML='<span class="av"><img alt=""></span>';
+    if(a.st)b.firstChild.classList.add("has");
+    b.querySelector("img").src=safe(a.p.photo);
+    b.append(a.id===uid?(a.st?"Your story":"+ Add story"):a.p.username);
+    b.onclick=()=>a.st?viewStory(a):$("storyFile").click();
+    strip.append(b);
+  });
+  return strip;
+}
+function viewStory(a){
+  $("storyName").textContent=a.p.username;$("storyImg").src=safe(a.st.image);
+  ["storyNew","storyDel"].forEach(i=>$(i).classList.toggle("hidden",a.id!==uid));
+  show("story");
+}
+function draw(){
+  const c=$("canvas"),g=c.getContext("2d"),k=Math.max(540/art.width,960/art.height);
+  g.filter=$("filter").value;
+  g.drawImage(art,(540-art.width*k)/2,(960-art.height*k)/2,art.width*k,art.height*k);
+  g.filter="none";g.font="700 40px Manrope,sans-serif";g.textAlign="center";
+  g.fillStyle=$("color").value;g.shadowColor="#000";g.shadowBlur=8;
+  const lines=[""];
+  $("caption").value.split(" ").forEach(w=>{
+    const t=(lines.at(-1)+" "+w).trim();
+    if(g.measureText(t).width>490&&lines.at(-1))lines.push(w);else lines[lines.length-1]=t;
+  });
+  lines.forEach((l,i)=>g.fillText(l,270,textY+i*50,500));
+  g.shadowBlur=0;
+}
+$("storyFile").onchange=async()=>{
+  const f=$("storyFile").files[0];if(!f)return;
+  try{art=await createImageBitmap(f)}catch(e){alert("Could not open this photo");return}
+  $("storyFile").value="";$("caption").value="";$("filter").value="none";textY=700;
+  draw();show("editor");
+};
+["caption","color","filter"].forEach(i=>$(i).oninput=draw);
+const move=e=>{const r=$("canvas").getBoundingClientRect();textY=Math.max(50,Math.min(930,(e.clientY-r.top)/r.height*960));draw()};
+$("canvas").onpointerdown=move;$("canvas").onpointermove=e=>{if(e.buttons)move(e)};
+const home=()=>{show("home");render()};
+$("editorBack").onclick=$("storyBack").onclick=home;
+$("storyNew").onclick=()=>$("storyFile").click();
+$("storyDel").onclick=async()=>{
+  try{await db.doc("stories/"+uid).delete();delete stories[uid];home()}catch(e){alert(e.code)}
+};
+$("post").onclick=async()=>{
+  $("post").disabled=true;
+  try{
+    await db.doc("stories/"+uid).set({image:$("canvas").toDataURL("image/jpeg",.75),at:now()});
+    delete stories[uid];home();
+  }catch(e){$("editorNote").textContent=e.code}
+  $("post").disabled=false;
+};
 let picked,replyText="";
 function cancelReply(){replyText="";$("replyBar").classList.add("hidden")}
 function hold(el,d){
@@ -393,5 +484,6 @@ $("send").onsubmit=e=>{
   batch.commit().catch(err=>{$("text").value=text;alert(err.code)});
 };
 </script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
