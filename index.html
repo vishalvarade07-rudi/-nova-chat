@@ -196,6 +196,7 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script>
 firebase.initializeApp({apiKey:"AIzaSyAFpoBPh6e_wBDK-Ea8209N6YCPM7W1ono",authDomain:"nova-chat-885ae.firebaseapp.com",projectId:"nova-chat-885ae",appId:"1:834571969529:web:42863857f977f4d4f71328"});
 const auth=firebase.auth(),db=firebase.firestore(),now=()=>firebase.firestore.FieldValue.serverTimestamp();
@@ -210,7 +211,7 @@ const pair=other=>[uid,other].sort().join("_");
 $("form").onsubmit=run("authNote",()=>auth.signInWithEmailAndPassword($("email").value.trim(),$("pass").value));
 $("signup").onclick=run("authNote",async()=>{if($("form").reportValidity())await auth.createUserWithEmailAndPassword($("email").value.trim(),$("pass").value)});
 $("google").onclick=run("authNote",()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()));
-document.querySelector(".out").onclick=()=>auth.signOut();
+document.querySelector(".out").onclick=async()=>{await db.doc("pushTokens/"+uid).delete().catch(()=>{});auth.signOut()};
 
 auth.onAuthStateChanged(async u=>{
   if(stopList)stopList();if(stopChat)stopChat();
@@ -242,7 +243,22 @@ $("profile").onsubmit=run("setupNote",async()=>{
   me=data;delete people[uid];
   if(stopList){show("home");render()}else start();
 });
+let known;
+const VAPID="BCslECwAWkBXLgXuZxgp1xX1vmn3uqlhOxFmdbXEihOBk_3p_ujaVLZV5J6XO0TeU0bUhRdq55XolDo31FF9nMc",PUSH="https://novapush.vishalvarade07.workers.dev";
+async function register(){
+  if(!uid||!("Notification" in window)||Notification.permission!=="granted")return;
+  try{
+    const reg=await navigator.serviceWorker.ready;
+    const token=await firebase.messaging().getToken({vapidKey:VAPID,serviceWorkerRegistration:reg});
+    if(token)await db.doc("pushTokens/"+uid).set({token});
+  }catch(e){console.log("push",e)}
+}
+async function push(chat){
+  try{await fetch(PUSH,{method:"POST",headers:{Authorization:"Bearer "+await auth.currentUser.getIdToken(),"Content-Type":"application/json"},body:JSON.stringify({chat})})}catch(e){}
+}
+document.addEventListener("click",()=>{if("Notification" in window&&uid&&Notification.permission==="default")Notification.requestPermission().then(register)});
 function start(){
+  register();
   show("home");render();
   stopList=db.collection("chats").where("members","array-contains",uid).onSnapshot(s=>{
     chats=s.docs.map(d=>({id:d.id,...d.data()}));
@@ -331,7 +347,7 @@ async function render(){
       s.docs.filter(d=>d.id!==uid).forEach(d=>{
         const p={id:d.id,...d.data()},c=chats.find(x=>x.id===pair(d.id));
         const action=!c?["Add friend",async()=>{
-          await db.doc("chats/"+pair(d.id)).set({members:[uid,d.id].sort(),from:uid,status:"pending",updated:now()});
+          await db.doc("chats/"+pair(d.id)).set({members:[uid,d.id].sort(),from:uid,status:"pending",updated:now()});push(pair(d.id));
           setTimeout(render,300);
         },true]:c.status==="blocked"?["Unavailable",null]:c.status==="accepted"?["Message",async()=>openChat(c.id,p),true]:[c.from===uid?"Requested":"See Requests",null];
         rows.push(row(p,p.name,null,[action]));
@@ -481,7 +497,7 @@ $("replyForm").onsubmit=async e=>{
   batch.set(doc.collection("messages").doc(),{from:uid,text,replyText:"Replied to story",at:now()});
   batch.update(doc,{last:text,updated:now(),unread:to});
   $("replyText").value="";$("replyText").blur();
-  try{await batch.commit();$("replyText").placeholder="Sent ✓"}catch(err){$("replyText").value=text;alert(err.code)}
+  try{await batch.commit();push(pair(to));$("replyText").placeholder="Sent ✓"}catch(err){$("replyText").value=text;alert(err.code)}
 };
 let downAt=0,downY=0;
 function showViewers(on){$("viewers").classList.toggle("hidden",!on);pause(on)}
@@ -594,7 +610,7 @@ async function friendsOf(p){
   box.replaceChildren(title,...list.map(f=>{
     const c=chats.find(x=>x.id===pair(f.id));
     const action=!c?["Add friend",async()=>{
-      try{await db.doc("chats/"+pair(f.id)).set({members:[uid,f.id].sort(),from:uid,status:"pending",updated:now()});setTimeout(()=>{if(viewing===p)friendsOf(p)},300)}catch(e){alert(e.code)}
+      try{await db.doc("chats/"+pair(f.id)).set({members:[uid,f.id].sort(),from:uid,status:"pending",updated:now()});push(pair(f.id));setTimeout(()=>{if(viewing===p)friendsOf(p)},300)}catch(e){alert(e.code)}
     },true]:c.status==="accepted"?["Message",()=>openChat(c.id,f),true]:[c.status==="blocked"?"Unavailable":c.from===uid?"Requested":"See Requests",null];
     return row(f,f.name,null,[action]);
   }));
@@ -631,7 +647,8 @@ $("send").onsubmit=e=>{
   batch.set(doc.collection("messages").doc(),replyText?{from:uid,text,replyText,at:now()}:{from:uid,text,at:now()});
   cancelReply();
   batch.update(doc,{last:text,updated:now(),unread:chatId.split("_").find(x=>x!==uid)});
-  batch.commit().catch(err=>{$("text").value=text;alert(err.code)});
+  const sent=chatId;
+  batch.commit().then(()=>push(sent)).catch(err=>{$("text").value=text;alert(err.code)});
 };
 </script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
