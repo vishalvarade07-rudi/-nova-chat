@@ -253,6 +253,7 @@ async function register(){
     if(!token)throw new Error("no token");
     await db.doc("pushTokens/"+uid).set({token});
     if(!localStorage.getItem("pushOk")){localStorage.setItem("pushOk","1");alert("Notifications are on ✅")}
+    if(!localStorage.getItem("popGuide")){localStorage.setItem("popGuide","1");alert("WhatsApp jaisa popup chahiye? 🔔\n\nPhone Settings → Apps → NOVA → Notifications → General → Pop on screen ON karo.\n\nNOVA na mile to Chrome → Notifications dekho. General na dikhe to 'Show unused categories' dabao.")}
   }catch(e){alert("Notification error: "+(e.code||"")+" "+e.message)}
 }
 async function push(chat){
