@@ -161,6 +161,7 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
     <div class="top"><div class="av"><img id="viewPhoto" alt=""></div></div>
     <h3 id="viewName"></h3><p id="viewBio"></p>
     <div class="acts"><button id="viewMsg" class="main">Message</button></div>
+    <div id="viewFriends"></div>
   </div>
 </section>
 <section id="editor" class="hidden">
@@ -246,6 +247,7 @@ function start(){
   stopList=db.collection("chats").where("members","array-contains",uid).onSnapshot(s=>{
     chats=s.docs.map(d=>({id:d.id,...d.data()}));
     badges();
+    if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)db.doc("friends/"+uid).set({ids:chats.filter(c=>c.status==="accepted").map(c=>c.members.find(m=>m!==uid))}).catch(()=>{});
     if(stopChat){
       if(chats.find(c=>c.id===chatId)?.status!=="accepted")closeChat();else{markRead();seen()}
     }
@@ -580,7 +582,22 @@ function openProfile(p,from){
   $("viewTitle").textContent=p.username;$("viewName").textContent=p.name;$("viewBio").textContent=p.bio||"";
   $("viewPhoto").src=safe(p.photo);
   $("viewMsg").classList.toggle("hidden",chats.find(c=>c.id===pair(p.id))?.status!=="accepted");
-  show("view");
+  show("view");friendsOf(p);
+}
+async function friendsOf(p){
+  const box=$("viewFriends");box.textContent="";
+  let ids;
+  try{ids=(await db.doc("friends/"+p.id).get()).data()?.ids||[]}catch(e){return}
+  const list=(await Promise.all(ids.filter(id=>id!==uid).slice(0,100).map(id=>person(id).catch(()=>null)))).filter(Boolean);
+  if(viewing!==p)return;
+  const title=document.createElement("h3");title.textContent="Friends ("+ids.length+")";
+  box.replaceChildren(title,...list.map(f=>{
+    const c=chats.find(x=>x.id===pair(f.id));
+    const action=!c?["Add friend",async()=>{
+      try{await db.doc("chats/"+pair(f.id)).set({members:[uid,f.id].sort(),from:uid,status:"pending",updated:now()});setTimeout(()=>{if(viewing===p)friendsOf(p)},300)}catch(e){alert(e.code)}
+    },true]:c.status==="accepted"?["Message",()=>openChat(c.id,f),true]:[c.status==="blocked"?"Unavailable":c.from===uid?"Requested":"See Requests",null];
+    return row(f,f.name,null,[action]);
+  }));
 }
 $("viewBack").onclick=()=>{show(cameFrom);if(cameFrom==="chat")markRead()};
 $("viewMsg").onclick=()=>openChat(pair(viewing.id),viewing);
