@@ -95,6 +95,14 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
 .tools select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
 .tools input[type=color]{width:56px;flex:0 0 56px;height:46px;padding:4px}
 #storyImg{flex:1;min-height:0;width:100%;object-fit:contain}
+.storyProgress{height:3px;background:#ffffff35;margin:8px 14px 0;border-radius:4px;overflow:hidden}
+#storyProgressFill{height:100%;width:100%;background:#fff;transform-origin:left}
+.storyActions{display:flex;gap:7px;justify-content:center;padding:8px 12px}
+.storyActions button{padding:8px 12px;border-radius:22px}
+#storyLike.liked{background:#e0529c;border-color:#e0529c}
+.storyReply{display:flex;gap:8px;padding:8px 14px 14px}
+.storyReply input{min-width:0}
+#storyNote{min-height:0;padding:0 10px}
 </style>
 </head>
 <body>
@@ -148,8 +156,15 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
   <input id="storyFile" type="file" accept="image/*" class="hidden">
 </section>
 <section id="story" class="hidden">
-  <header><button id="storyBack" aria-label="Close">←</button><h2 id="storyName"></h2><button id="storyNew">New</button><button id="storyDel">Delete</button></header>
+  <div class="storyProgress"><div id="storyProgressFill"></div></div>
+  <header><button id="storyBack" aria-label="Close">←</button><div style="flex:1;min-width:0"><h2 id="storyName"></h2><small id="storyTime" class="when"></small></div><button id="storyNew">New</button><button id="storyDel">Delete</button></header>
   <img id="storyImg" alt="Story">
+  <div class="storyActions" id="storyActions">
+    <button type="button" id="storyLike">♡ Like</button>
+    <button type="button" data-react="😂">😂</button><button type="button" data-react="😍">😍</button><button type="button" data-react="🔥">🔥</button><button type="button" data-react="😮">😮</button>
+  </div>
+  <form class="storyReply" id="storyReply"><input id="storyReplyText" placeholder="Reply to story..." maxlength="500" autocomplete="off"><button class="main">Send</button></form>
+  <p id="storyNote" class="note"></p>
 </section>
 <section id="chat" class="hidden">
   <header><button id="back" aria-label="Back">←</button><h2 id="who"></h2><button id="more" aria-label="Chat options">⋮</button><div id="menu" class="hidden"><button id="unfriend">Unfriend</button><button id="block">Block</button></div></header>
@@ -348,15 +363,17 @@ function openChat(id,p){
   markRead();
 }
 $("back").onclick=closeChat;
-let stories={},art,textY=700;
+let stories={},art,textY=700,activeStory=null,storyTicker=null;
+const STORY_LIFE=24*60*60*1000;
 async function getStory(id){
   const c=stories[id];
-  if(c&&Date.now()-c.read<60000)return c.data;
+  if(c&&Date.now()-c.read<60000&&(!c.data?.at||Date.now()-c.data.at.toMillis()<STORY_LIFE))return c.data;
   let data;
   try{data=(await db.doc("stories/"+id).get()).data()}catch(e){}
-  if(data&&data.at&&Date.now()-data.at.toMillis()>864e5)data=undefined;
+  if(data&&data.at&&Date.now()-data.at.toMillis()>=STORY_LIFE)data=undefined;
   stories[id]={read:Date.now(),data};return data;
 }
+setInterval(()=>{if(!$("home").classList.contains("hidden")&&tab==="Chats")render()},60000);
 async function storyStrip(){
   const strip=document.createElement("div");strip.className="strip";
   const ids=[uid,...chats.filter(c=>c.status==="accepted").map(c=>c.members.find(m=>m!==uid))];
@@ -372,11 +389,45 @@ async function storyStrip(){
   });
   return strip;
 }
-function viewStory(a){
-  $("storyName").textContent=a.p.username;$("storyImg").src=safe(a.st.image);
-  ["storyNew","storyDel"].forEach(i=>$(i).classList.toggle("hidden",a.id!==uid));
-  show("story");
+function storyTimeLeft(st){
+  if(!st?.at)return "";
+  const left=Math.max(0,STORY_LIFE-(Date.now()-st.at.toMillis()));
+  const h=Math.floor(left/3600000),m=Math.floor(left%3600000/60000);
+  return left<=0?"Expired":`${h}h ${m}m left`;
 }
+function refreshStoryTime(){
+  if(!activeStory)return;
+  const left=Math.max(0,STORY_LIFE-(Date.now()-activeStory.st.at.toMillis()));
+  $("storyTime").textContent=storyTimeLeft(activeStory.st);
+  $("storyProgressFill").style.transform=`scaleX(${left/STORY_LIFE})`;
+  if(left<=0){clearInterval(storyTicker);storyTicker=null;delete stories[activeStory.id];home()}
+}
+function viewStory(a){
+  activeStory=a;const own=a.id===uid,liked=!!a.st.likes?.[uid];
+  $("storyName").textContent=a.p.username;$("storyImg").src=safe(a.st.image);
+  $("storyLike").classList.toggle("liked",liked);$("storyLike").textContent=liked?"♥ Liked":"♡ Like";
+  $("storyActions").classList.toggle("hidden",own);$("storyReply").classList.toggle("hidden",own);$("storyNote").textContent="";
+  $("storyReplyText").value="";
+  ["storyNew","storyDel"].forEach(i=>$(i).classList.toggle("hidden",!own));
+  show("story");refreshStoryTime();if(storyTicker)clearInterval(storyTicker);storyTicker=setInterval(refreshStoryTime,30000);
+  if(!own)db.doc("stories/"+a.id).update({["views."+uid]:true}).catch(()=>{});
+}
+async function updateStoryReaction(kind,value){
+  if(!activeStory||activeStory.id===uid)return;
+  const ref=db.doc("stories/"+activeStory.id);
+  try{await ref.update({[kind+"."+uid]:value});activeStory.st[kind]=activeStory.st[kind]||{};activeStory.st[kind][uid]=value;$("storyNote").textContent=kind==="likes"?(value?"You liked this story":"Like removed"):"Reaction sent";if(kind==="likes"){$("storyLike").classList.toggle("liked",value);$("storyLike").textContent=value?"♥ Liked":"♡ Like"}}catch(e){$("storyNote").textContent=e.code||"Could not update reaction"}
+}
+$("storyLike").onclick=()=>updateStoryReaction("likes",!activeStory?.st.likes?.[uid]);
+document.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>updateStoryReaction("reactions",b.dataset.react));
+$("storyReply").onsubmit=async e=>{
+  e.preventDefault();const msg=$("storyReplyText").value.trim();if(!msg||!activeStory||activeStory.id===uid)return;
+  const id=pair(activeStory.id),doc=db.doc("chats/"+id),text="↪ Story reply: "+msg;
+  try{
+    const snap=await doc.get();if(!snap.exists||snap.data().status!=="accepted")throw new Error("Friend chat is unavailable");
+    const batch=db.batch();batch.set(doc.collection("messages").doc(),{from:uid,text,storyReply:true,at:now()});batch.update(doc,{last:text,updated:now(),unread:activeStory.id});await batch.commit();
+    $("storyReplyText").value="";$("storyNote").textContent="Reply sent to chat";
+  }catch(e){$("storyNote").textContent=e.code||e.message||"Could not send reply"}
+};
 function draw(){
   const c=$("canvas"),g=c.getContext("2d"),k=Math.max(540/art.width,960/art.height);
   g.filter=$("filter").value;
@@ -400,7 +451,7 @@ $("storyFile").onchange=async()=>{
 ["caption","color","filter"].forEach(i=>$(i).oninput=draw);
 const move=e=>{const r=$("canvas").getBoundingClientRect();textY=Math.max(50,Math.min(930,(e.clientY-r.top)/r.height*960));draw()};
 $("canvas").onpointerdown=move;$("canvas").onpointermove=e=>{if(e.buttons)move(e)};
-const home=()=>{show("home");render()};
+const home=()=>{if(storyTicker){clearInterval(storyTicker);storyTicker=null}activeStory=null;show("home");render()};
 $("editorBack").onclick=$("storyBack").onclick=home;
 $("storyNew").onclick=()=>$("storyFile").click();
 $("storyDel").onclick=async()=>{
@@ -409,7 +460,7 @@ $("storyDel").onclick=async()=>{
 $("post").onclick=async()=>{
   $("post").disabled=true;
   try{
-    await db.doc("stories/"+uid).set({image:$("canvas").toDataURL("image/jpeg",.75),at:now()});
+    await db.doc("stories/"+uid).set({image:$("canvas").toDataURL("image/jpeg",.75),at:now(),likes:{},reactions:{},views:{}});
     delete stories[uid];home();
   }catch(e){$("editorNote").textContent=e.code}
   $("post").disabled=false;
