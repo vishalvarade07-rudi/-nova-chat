@@ -670,12 +670,22 @@ $("send").onsubmit=e=>{
 #petPet{position:fixed;z-index:8;width:88px;height:88px;touch-action:none;user-select:none;-webkit-user-select:none;transition:left 2s,top 2s}
 #petPet.held{transition:none;transform:scale(1.2)}
 #petPet svg{display:block;width:100%;height:100%;animation:petHop .9s ease-in-out infinite}
+#petWin{display:flex;flex-direction:column;align-items:center;text-align:center;padding:20px}
+#petFace{width:180px;height:180px;animation:petPop .8s cubic-bezier(.2,1.6,.4,1) both}
+#petFace svg{width:100%;height:100%}
+#petWin h2{margin:16px 0 4px;animation:petPop .6s .3s both}
+#petWin p{margin:0 0 20px;font-size:20px;animation:petPop .6s .5s both}
+#petDone{background:#6f5cf0;border:0;padding:12px 36px}
+.petSpark{position:absolute;left:50%;top:40%;font-style:normal;font-size:22px;pointer-events:none;animation:petBurst 1.4s ease-out both}
+@keyframes petPop{from{opacity:0;transform:scale(.2)}}
+@keyframes petBurst{to{opacity:0;transform:translate(var(--x),var(--y)) rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#petFace,#petWin h2,#petWin p{animation:none}.petSpark{display:none}}
 @keyframes petHop{50%{transform:translateY(-8px)}}
 @media(prefers-reduced-motion:reduce){#petPet svg{animation:none}}
 </style>
 <div id="petPet" class="hidden" role="img" aria-label="Pet"></div>
 <div id="petBox" class="hidden"><label id="petCard">Hide pet <input type="checkbox" id="petHide"></label></div>
-<div id="petHatch" class="hidden"><button type="button" id="petBig" aria-label="Star">★</button><p id="petHint"></p></div>
+<div id="petHatch" class="hidden"><button type="button" id="petBig" aria-label="Star">★</button><p id="petHint"></p><div id="petWin" class="hidden" aria-live="polite"><div id="petFace"></div><h2>Congratulations! 🎉</h2><p>That's your partner</p><button type="button" id="petDone">Continue</button></div></div>
 <script>
 (()=>{
 const $=id=>document.getElementById(id),pet=$("petPet"),box=$("petBox"),hatch=$("petHatch"),hide=$("petHide"),home=$("home");
@@ -736,14 +746,24 @@ new MutationObserver(update).observe(home,{attributes:true,attributeFilter:["cla
 $("petStar").onclick=()=>{
   update();
   if(hatched())open(box);
-  else{taps=0;$("petHint").textContent="3 baar tap karo";open(hatch)}
+  else{taps=0;$("petHint").textContent="Tap 3 times";
+    $("petBig").classList.remove("hidden");$("petHint").classList.remove("hidden");$("petWin").classList.add("hidden");open(hatch)}
 };
 box.onclick=e=>{if(e.target===box)goBack()};
 hatch.onclick=e=>{if(e.target===hatch)goBack()};
 $("petBig").onclick=()=>{
-  if(++taps<3){$("petHint").textContent=(3-taps)+" tap aur";return}
-  set("petHatched_"+uid,"1");goBack();update();
+  if(++taps<3){$("petHint").textContent=taps===2?"1 more tap":"2 more taps";return}
+  set("petHatched_"+uid,"1");update();
+  $("petBig").classList.add("hidden");$("petHint").classList.add("hidden");$("petWin").classList.remove("hidden");
+  $("petFace").innerHTML=pet.innerHTML;
+  for(let i=0;i<24;i++){
+    const x=document.createElement("i"),a=i/24*6.283,d=110+Math.random()*90;
+    x.className="petSpark";x.textContent=["★","✨","💜"][i%3];
+    x.style.setProperty("--x",Math.cos(a)*d+"px");x.style.setProperty("--y",Math.sin(a)*d+"px");
+    x.onanimationend=()=>x.remove();hatch.append(x);
+  }
 };
+$("petDone").onclick=goBack;
 hide.onchange=()=>{set("petHide_"+uid,hide.checked?"1":"0");update()};
 pet.onpointerdown=e=>{held=true;pet.classList.add("held");pet.setPointerCapture(e.pointerId);place(e.clientX-44,e.clientY-44)};
 pet.onpointermove=e=>{if(held)place(e.clientX-44,e.clientY-44)};
