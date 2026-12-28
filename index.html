@@ -108,6 +108,16 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
 #story.paused b{animation-play-state:paused}
 @keyframes fill{from{transform:scaleX(0)}}
 #storyMenu{position:absolute;right:10px;top:calc(env(safe-area-inset-top,0px) + 66px);background:var(--card);border:1px solid var(--line);border-radius:12px}
+#storyFoot{position:absolute;inset:auto 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px));background:linear-gradient(#0000,#000b);color:#fff}
+#replyForm{display:flex;gap:8px;align-items:center}
+#replyForm input{flex:1;min-width:0;font:inherit;color:#fff;background:#0006;border:1px solid #fff8;border-radius:22px;padding:10px 14px}
+#replyForm button{flex:none;width:auto;background:none;border:0;color:#fff;font-size:20px;padding:6px}
+#storyStats{text-align:center;padding:8px;cursor:pointer}
+#viewers{position:absolute;inset:auto 0 0;max-height:60%;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;background:var(--card);color:var(--text);border-radius:18px 18px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom,0px));z-index:2}
+#viewers button{width:100%;background:none;border:0;color:inherit;padding:8px}
+.viewer{display:flex;align-items:center;gap:12px;padding:8px 0}
+.viewer img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+.viewer span{flex:1}
 #storyMenu button{background:none;border:0;color:#ff6b6b;padding:12px 18px}
 </style>
 </head>
@@ -167,6 +177,10 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
     <div id="storyTop"><div id="bars"></div>
       <header><button id="storyBack" aria-label="Close">←</button><h2 id="storyName"></h2><button id="storyNew">New</button><button id="storyMore" aria-label="Story options">⋮</button></header>
     </div>
+    <div id="storyFoot"><div id="storyStats"></div>
+      <form id="replyForm"><input id="replyText" placeholder="Reply to story" maxlength="1000" autocomplete="off"><button id="likeBtn" type="button" aria-label="Like">🤍</button><button>Send</button></form>
+    </div>
+    <div id="viewers" class="hidden"><button id="viewersClose">Close ✕</button><div id="viewerList"></div></div>
     <div id="storyMenu" class="hidden"><button id="storyDel">Delete Story</button></div>
   </div>
 </section>
@@ -382,7 +396,7 @@ function getStory(id){
   }
   return c.ready.then(()=>live(c.data));
 }
-function stopStories(){Object.values(stories).forEach(c=>c.stop());stories={};queue=[]}
+function stopStories(){stopSocial();Object.values(stories).forEach(c=>c.stop());stories={};queue=[]}
 function storyChanged(id){
   if(!$("story").classList.contains("hidden")){if(queue[at]?.id===id)playStory()}
   else if(!$("home").classList.contains("hidden"))render();
@@ -407,11 +421,12 @@ function pause(on){$("story").classList.toggle("paused",on)}
 function playStory(){
   while(queue[at]&&!live(stories[queue[at].id]?.data))queue.splice(at,1);
   const a=queue[at];
-  if(!a)return home();
+  if(!a){stopSocial();return home()}
   const img=$("storyImg"),src=safe(live(stories[a.id].data).image);
   $("storyName").textContent=a.p.username;
   ["storyNew","storyMore"].forEach(i=>$(i).classList.toggle("hidden",a.id!==uid));
   $("storyMenu").classList.add("hidden");pause(false);
+  social(a);
   $("bars").replaceChildren(...queue.map((q,i)=>{const x=document.createElement("i");if(i<at)x.className="done";return x}));
   const start=()=>{
     const fill=document.createElement("b");
@@ -421,20 +436,72 @@ function playStory(){
   img.onload=start;
   if(img.getAttribute("src")===src&&img.complete)start();else img.src=src;
 }
-let downAt=0;
+let stopViews,myLike=false,cur="";
+const viewsOf=id=>db.collection("stories/"+id+"/views");
+function stopSocial(){if(stopViews)stopViews();stopViews=null;cur=""}
+function social(a){
+  const s=live(stories[a.id].data).at.toMillis(),key=a.id+s,mine=a.id===uid;
+  $("storyStats").classList.toggle("hidden",!mine);$("replyForm").classList.toggle("hidden",mine);
+  if(key===cur)return;
+  stopSocial();cur=key;$("viewers").classList.add("hidden");$("viewerList").textContent="No views yet";myLike=false;$("likeBtn").textContent="🤍";$("replyText").value="";$("replyText").placeholder="Reply to story";$("storyStats").textContent="";
+  if(mine){
+    stopViews=viewsOf(uid).onSnapshot(async q=>{
+      const v=q.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.s===s).sort((x,y)=>y.liked-x.liked);
+      $("storyStats").textContent="👁 "+v.length+" views   ❤️ "+v.filter(x=>x.liked).length+" likes  ︿";
+      const people=await Promise.all(v.map(x=>person(x.id).catch(()=>null)));
+      if(cur!==key)return;
+      $("viewerList").replaceChildren(...v.map((x,i)=>{
+        const row=document.createElement("div"),img=document.createElement("img"),name=document.createElement("span");
+        row.className="viewer";img.alt="";img.src=safe(people[i]?.photo);name.textContent=people[i]?.username||"User";
+        row.append(img,name,x.liked?"❤️":"");return row;
+      }));
+      if(!v.length)$("viewerList").textContent="No views yet";
+    },e=>$("storyStats").textContent=e.code);
+    return;
+  }
+  const ref=viewsOf(a.id).doc(uid);
+  ref.get().then(d=>{
+    if(cur!==key)return;
+    if(d.data()?.s===s){myLike=d.data().liked;$("likeBtn").textContent=myLike?"❤️":"🤍"}
+    else return ref.set({s,liked:false});
+  }).catch(()=>{});
+  $("likeBtn").onclick=()=>{
+    myLike=!myLike;$("likeBtn").textContent=myLike?"❤️":"🤍";
+    ref.set({s,liked:myLike}).catch(e=>alert(e.code));
+  };
+}
+$("replyText").onfocus=()=>pause(true);
+$("replyText").onblur=()=>pause(false);
+$("replyForm").onsubmit=async e=>{
+  e.preventDefault();
+  const text=$("replyText").value.trim(),to=queue[at]?.id;if(!text||!to)return;
+  const doc=db.doc("chats/"+pair(to)),batch=db.batch();
+  batch.set(doc.collection("messages").doc(),{from:uid,text,replyText:"Replied to story",at:now()});
+  batch.update(doc,{last:text,updated:now(),unread:to});
+  $("replyText").value="";$("replyText").blur();
+  try{await batch.commit();$("replyText").placeholder="Sent ✓"}catch(err){$("replyText").value=text;alert(err.code)}
+};
+let downAt=0,downY=0;
+function showViewers(on){$("viewers").classList.toggle("hidden",!on);pause(on)}
+$("storyStats").onclick=()=>showViewers(true);
+$("viewersClose").onclick=()=>showViewers(false);
 $("frame").onpointerdown=e=>{
-  if(e.target.closest("button"))return;
-  downAt=Date.now();pause(true);
+  if(e.target.closest("button,#storyFoot,#viewers"))return;
+  downAt=Date.now();downY=e.clientY;pause(true);
 };
 $("frame").onpointerup=e=>{
   if(!downAt)return;
   const tap=Date.now()-downAt<250,menu=!$("storyMenu").classList.contains("hidden");
   downAt=0;$("storyMenu").classList.add("hidden");pause(false);
+  if(!$("viewers").classList.contains("hidden"))return showViewers(false);
+  if(queue[at]?.id===uid&&downY-e.clientY>50)return showViewers(true);
   if(!tap||menu)return;
   const r=$("frame").getBoundingClientRect();
   at=e.clientX<r.left+r.width/2?Math.max(0,at-1):at+1;
   playStory();
 };
+$("storyFoot").ontouchstart=e=>downY=e.touches[0].clientY;
+$("storyFoot").ontouchend=e=>{if(queue[at]?.id===uid&&downY-e.changedTouches[0].clientY>30)showViewers(true)};
 $("frame").onpointercancel=()=>{downAt=0;pause(false)};
 $("frame").oncontextmenu=e=>e.preventDefault();
 $("storyMore").onclick=()=>pause(!$("storyMenu").classList.toggle("hidden"));
@@ -462,12 +529,15 @@ $("storyFile").onchange=async()=>{
 const move=e=>{const r=$("canvas").getBoundingClientRect();textY=Math.max(50,Math.min(930,(e.clientY-r.top)/r.height*960));draw()};
 $("canvas").onpointerdown=move;$("canvas").onpointermove=e=>{if(e.buttons)move(e)};
 const home=()=>{show("home");render()};
-$("editorBack").onclick=$("storyBack").onclick=home;
+$("editorBack").onclick=home;
+$("storyBack").onclick=()=>{stopSocial();home()};
 $("storyNew").onclick=()=>{pause(true);$("storyFile").click()};
 $("storyDel").onclick=async()=>{
   $("storyMenu").classList.add("hidden");
   if(!confirm("Delete this story permanently?"))return pause(false);
-  try{await db.doc("stories/"+uid).delete()}catch(e){alert(e.code);pause(false)}
+  try{
+    const v=await viewsOf(uid).get(),batch=db.batch();v.docs.forEach(d=>batch.delete(d.ref));batch.delete(db.doc("stories/"+uid));await batch.commit();
+  }catch(e){alert(e.code);pause(false)}
 };
 $("post").onclick=async()=>{
   $("post").disabled=true;
