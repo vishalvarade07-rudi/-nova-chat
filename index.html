@@ -122,7 +122,7 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
 </style>
 </head>
 <body>
-<section id="auth">
+<section id="auth" class="hidden">
   <form class="pad" id="form">
     <h1>NOVA</h1><p>Real friends. Real conversations.</p>
     <input id="email" type="email" placeholder="Email" required>
@@ -218,7 +218,7 @@ auth.onAuthStateChanged(async u=>{
   stopList=stopChat=me=null;chats=[];people={};stopStories();photo="";$("profile").reset();
   if(!u)return show("auth");
   uid=u.uid;
-  try{me=(await db.doc("users/"+uid).get()).data()}catch(e){$("authNote").textContent=e.code;return}
+  try{me=(await db.doc("users/"+uid).get()).data()}catch(e){$("authNote").textContent=e.code;show("auth");return}
   if(me)start();else{$("name").value=u.displayName||"";editProfile()}
 });
 function editProfile(){
