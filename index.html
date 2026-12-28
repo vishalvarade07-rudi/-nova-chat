@@ -380,7 +380,10 @@ async function getStories(ownerId){
     // Backward compatibility for the original one-story-per-user document.
     const legacy=await db.doc("stories/"+ownerId).get();
     if(legacy.exists){const st=legacy.data();if(st.at&&Date.now()-st.at.toMillis()<STORY_LIFE&&!items.some(x=>x.docId===legacy.id))items.push({docId:legacy.id,st});}
-  }catch(e){console.warn("Story load:",e.code||e.message)}
+  }catch(e){
+  alert("NOVA Story Error: "+(e.code||e.message));
+  console.warn("Story load:",e);
+  }
   items.sort((a,b)=>(a.st.at?.toMillis?.()||0)-(b.st.at?.toMillis?.()||0));
   stories[ownerId]={read:Date.now(),items};return items;
 }
