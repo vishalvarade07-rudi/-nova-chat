@@ -198,7 +198,7 @@ input::file-selector-button{font:inherit;background:#2a2e37;color:#fff;border:0;
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script>
-firebase.initializeApp({apiKey:"AIzaSyAFpoBPh6e_wBDK-Ea8209N6YCPM7W1ono",authDomain:"nova-chat-885ae.firebaseapp.com",projectId:"nova-chat-885ae",appId:"1:834571969529:web:42863857f977f4d4f71328"});
+firebase.initializeApp({apiKey:"AIzaSyAFpoBPh6e_wBDK-Ea8209N6YCPM7W1ono",authDomain:"nova-chat-885ae.firebaseapp.com",projectId:"nova-chat-885ae",messagingSenderId:"834571969529",appId:"1:834571969529:web:42863857f977f4d4f71328"});
 const auth=firebase.auth(),db=firebase.firestore(),now=()=>firebase.firestore.FieldValue.serverTimestamp();
 const $=id=>document.getElementById(id);
 let uid,me,photo="",chats=[],tab="Chats",chatId,stopList,stopChat,people={};
