@@ -250,8 +250,10 @@ async function register(){
   try{
     const reg=await navigator.serviceWorker.ready;
     const token=await firebase.messaging().getToken({vapidKey:VAPID,serviceWorkerRegistration:reg});
-    if(token)await db.doc("pushTokens/"+uid).set({token});
-  }catch(e){console.log("push",e)}
+    if(!token)throw new Error("no token");
+    await db.doc("pushTokens/"+uid).set({token});
+    if(!localStorage.getItem("pushOk")){localStorage.setItem("pushOk","1");alert("Notifications are on ✅")}
+  }catch(e){alert("Notification error: "+(e.code||"")+" "+e.message)}
 }
 async function push(chat){
   try{await fetch(PUSH,{method:"POST",headers:{Authorization:"Bearer "+await auth.currentUser.getIdToken(),"Content-Type":"application/json"},body:JSON.stringify({chat})})}catch(e){}
